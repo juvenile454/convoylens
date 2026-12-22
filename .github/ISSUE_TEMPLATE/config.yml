@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Security vulnerability
+    url: https://github.com/juvenile454/convoylens/security/advisories/new
+    about: Report a suspected vulnerability privately. Please do not open a public issue for it.
+  - name: Troubleshooting
+    url: https://github.com/juvenile454/convoylens/blob/main/docs/TROUBLESHOOTING.md
+    about: Missing sessions, environment variables, WSL, Linux display and packaging problems, network shares.

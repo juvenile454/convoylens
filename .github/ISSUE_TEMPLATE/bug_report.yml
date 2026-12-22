@@ -1,0 +1,104 @@
+name: Bug report
+description: Report something that is broken in ConvoyLens
+title: "[Bug] "
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        > **Privacy:** Never post real agent logs, prompt or message contents, unredacted file paths, tokens, or API keys. Share only sanitized output or a synthetic repro.
+
+        Missing sessions? [docs/TROUBLESHOOTING.md](https://github.com/juvenile454/convoylens/blob/main/docs/TROUBLESHOOTING.md) covers the common causes.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: A short description of the problem.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1.
+        2.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: ConvoyLens version
+      description: Shown in **Sources** (for example `v0.1.0`). For a build from source also the commit.
+    validations:
+      required: true
+  - type: dropdown
+    id: os
+    attributes:
+      label: Operating system
+      options:
+        - Linux
+        - macOS
+        - Windows
+    validations:
+      required: true
+  - type: input
+    id: os-version
+    attributes:
+      label: OS version
+      description: On Linux also the distribution and whether you use Wayland or X11.
+  - type: dropdown
+    id: install
+    attributes:
+      label: Install method
+      options:
+        - Built from source
+        - Release build
+  - type: input
+    id: agent
+    attributes:
+      label: Affected agent or adapter (if any)
+  - type: input
+    id: agent-version
+    attributes:
+      label: Version of that agent
+      description: For example the output of its `--version`.
+  - type: dropdown
+    id: location
+    attributes:
+      label: Is the agent's data in a non-standard place?
+      options:
+        - "No"
+        - Yes, through an environment variable
+        - Yes, through a custom location
+        - Not sure
+  - type: textarea
+    id: sources
+    attributes:
+      label: What Sources shows
+      description: >-
+        For missing sessions: open Sources, expand the agent and note the status of its search
+        locations and stores (Exists / Missing / Rejected; Recognized / Empty / Unknown format /
+        Unreadable).
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Diagnostics
+      description: >-
+        Very helpful for missing sessions or "Unknown format": the output of
+        `cargo run --release --locked -p convoylens -- --doctor` or "Copy Diagnostics Report"
+        in Sources. It shows your home as `~` and other locations as labels such as
+        `<outside home: CODEX_HOME>`, but can still contain project names, file names and model
+        IDs. Review and redact it before you paste it. Never attach real agent files.
+      render: text
+  - type: checkboxes
+    id: privacy
+    attributes:
+      label: Privacy check
+      options:
+        - label: I reviewed everything above. It contains no real agent logs, prompt or message contents, tokens or API keys.
+          required: true

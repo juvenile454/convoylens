@@ -1,0 +1,460 @@
+name: Release Desktop Binaries
+
+# Pushing a v* tag builds all platforms and creates a DRAFT release.
+# workflow_dispatch is a dry run: it plans, verifies, builds and takes inventory,
+# but never creates a draft or a release (the publish job requires push + tag).
+#
+# Release channel: derived from the validated package version (Cargo.toml == tauri.conf.json),
+# never from the branch or tag name. A SemVer pre-release part (e.g. 0.1.0-rc.1) means the
+# `prerelease` channel: Windows builds NSIS only because WiX/MSI rejects non-numeric pre-release
+# versions; every channel is checked by the read-only inventory job before anything is published.
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      channel:
+        description: "Dry-run release channel (auto = derive from the package version)"
+        type: choice
+        options:
+          - auto
+          - stable
+          - prerelease
+        default: auto
+      include_linux_arm64:
+        description: "Also build Linux aarch64 on ubuntu-22.04-arm (billed in private repositories)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  plan:
+    name: Release Plan (channel, matrix)
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.plan.outputs.version }}
+      channel: ${{ steps.plan.outputs.channel }}
+      publish: ${{ steps.plan.outputs.publish }}
+      matrix: ${{ steps.plan.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Derive release channel and build matrix
+        id: plan
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+          INPUT_CHANNEL: ${{ inputs.channel }}
+          INPUT_ARM64: ${{ inputs.include_linux_arm64 }}
+          REPO_PRIVATE: ${{ github.event.repository.private }}
+        run: |
+          python3 - <<'PY'
+          import json, os, re, sys, tomllib
+          from pathlib import Path
+
+          SEMVER = re.compile(
+              r"^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)"
+              r"(?:-((?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*)(?:\.(?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*))*))?$"
+          )
+
+          def fail(message):
+              print(f"::error::{message}")
+              sys.exit(1)
+
+          cargo = tomllib.loads(Path("Cargo.toml").read_text(encoding="utf-8"))["workspace"]["package"]["version"]
+          tauri = json.loads(Path("apps/desktop/src-tauri/tauri.conf.json").read_text(encoding="utf-8")).get("version")
+          if cargo != tauri:
+              fail(f"Cargo.toml version {cargo!r} differs from tauri.conf.json version {tauri!r}")
+          match = SEMVER.match(cargo)
+          if not match:
+              fail(f"Package version {cargo!r} is not a plain SemVer version (X.Y.Z or X.Y.Z-prerelease; build metadata is not supported)")
+          version = cargo
+          derived = "prerelease" if match.group(4) else "stable"
+
+          event = os.environ["EVENT_NAME"]
+          if event == "push":
+              # Tag push: the tag must name exactly this version; the channel is never overridable.
+              if os.environ["REF_TYPE"] != "tag" or os.environ["REF_NAME"] != f"v{version}":
+                  fail(f"Ref '{os.environ['REF_NAME']}' ({os.environ['REF_TYPE']}) does not match version 'v{version}'")
+              channel = derived
+              publish = True
+              changelog = Path("CHANGELOG.md").read_text(encoding="utf-8")
+              if not re.search(rf"^## \[{re.escape(version)}\] - \d{{4}}-\d{{2}}-\d{{2}}$", changelog, re.M):
+                  fail(f"CHANGELOG.md has no dated entry '## [{version}] - YYYY-MM-DD'")
+          elif event == "workflow_dispatch":
+              # Dry run: explicit channel input may only be stricter, never contradict the version.
+              requested = os.environ.get("INPUT_CHANNEL") or "auto"
+              if requested not in ("auto", "stable", "prerelease"):
+                  fail(f"Unknown dry-run channel {requested!r}")
+              channel = derived if requested == "auto" else requested
+              if channel == "stable" and derived == "prerelease":
+                  fail(f"Dry-run channel 'stable' contradicts pre-release version {version}")
+              publish = False
+          else:
+              fail(f"Unsupported event {event!r}")
+
+          repo_private = os.environ.get("REPO_PRIVATE", "").lower() == "true"
+          if event == "push":
+              # Linux ARM runners are free for public repositories only (billed in private ones).
+              include_arm64 = not repo_private
+          else:
+              include_arm64 = os.environ.get("INPUT_ARM64", "").lower() == "true"
+
+          prerelease = channel == "prerelease"
+          include = [
+              {"os": "macos-latest", "target": "aarch64-apple-darwin", "artifact_name": "macos-aarch64",
+               "bundles": "", "arch": "aarch64", "expect": [".dmg"]},
+              {"os": "macos-latest", "target": "x86_64-apple-darwin", "artifact_name": "macos-x86_64",
+               "bundles": "", "arch": "x86_64", "expect": [".dmg"]},
+              {"os": "ubuntu-22.04", "target": "x86_64-unknown-linux-gnu", "artifact_name": "linux-x86_64",
+               "bundles": "", "arch": "x86_64", "expect": [".deb", ".rpm", ".AppImage"]},
+          ]
+          if include_arm64:
+              include.append(
+                  {"os": "ubuntu-22.04-arm", "target": "aarch64-unknown-linux-gnu", "artifact_name": "linux-aarch64",
+                   "bundles": "", "arch": "aarch64", "expect": [".deb", ".rpm", ".AppImage"]})
+          include.append(
+              {"os": "windows-latest", "target": "x86_64-pc-windows-msvc", "artifact_name": "windows-x86_64",
+               # Pre-release: NSIS only (WiX rejects e.g. 0.1.0-rc.1). Stable: tauri.conf.json `targets: all`.
+               "bundles": "nsis" if prerelease else "", "arch": "x86_64",
+               "expect": [".exe"] if prerelease else [".exe", ".msi"]})
+
+          matrix = json.dumps({"include": include}, separators=(",", ":"))
+          lines = [
+              f"version={version}",
+              f"channel={channel}",
+              f"publish={'true' if publish else 'false'}",
+              f"matrix={matrix}",
+          ]
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
+              out.write("\n".join(lines) + "\n")
+
+          summary = [
+              "### Release plan",
+              f"- version: `{version}` (derived channel `{derived}`)",
+              f"- channel: `{channel}`",
+              f"- event: `{event}`; publish a draft release: `{publish}`",
+              f"- Linux aarch64: `{include_arm64}` (private repository: `{repo_private}`)",
+              "- targets: " + ", ".join(f"`{e['artifact_name']}`" for e in include),
+          ]
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as out:
+              out.write("\n".join(summary) + "\n")
+          print("\n".join(lines[:3]))
+          PY
+
+  verify:
+    name: Pre-Release Verification
+    needs: plan
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check version parity across all sources
+        run: python3 scripts/version_parity.py
+      - name: Install Linux Tauri system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev libayatana-appindicator3-dev
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+        with:
+          toolchain: stable
+          components: clippy, rustfmt
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: apps/desktop/package-lock.json
+      - name: Check formatting
+        run: cargo fmt --all -- --check
+      - name: Run workspace tests
+        run: cargo test --workspace --locked
+      - name: Run clippy
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - name: Verify core without default features
+        run: cargo check -p convoylens-core --no-default-features --locked
+      - name: Frontend typecheck, tests & build
+        working-directory: apps/desktop
+        run: |
+          npm ci
+          npm run typecheck
+          npm test
+          npm run build
+      - name: Third-party notices and license texts match the lockfiles
+        run: python3 scripts/third_party.py --check
+      - name: Check desktop binary with embedded frontend assets
+        run: cargo check -p convoylens-desktop --features custom-protocol --locked
+
+  build:
+    name: Build (${{ matrix.artifact_name }})
+    needs: [plan, verify]
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: apps/desktop/package-lock.json
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+        with:
+          toolchain: stable
+          targets: ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          key: ${{ matrix.target }}
+      - name: Install Linux dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev patchelf
+      - name: Install frontend dependencies
+        working-directory: apps/desktop
+        run: npm ci
+      - name: Build Tauri bundles
+        working-directory: apps/desktop
+        shell: bash
+        env:
+          TARGET: ${{ matrix.target }}
+          BUNDLES: ${{ matrix.bundles }}
+          APPIMAGE_EXTRACT_AND_RUN: "1"
+        run: |
+          set -euo pipefail
+          args=(--target "$TARGET")
+          # Empty = tauri.conf.json `bundle.targets` (all). Pre-release Windows builds pass `nsis`.
+          if [ -n "$BUNDLES" ]; then
+            args+=(--bundles "$BUNDLES")
+          fi
+          npx tauri build "${args[@]}" -- --locked
+      - name: Collect release assets
+        shell: bash
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          set -euo pipefail
+          bundle_dir="target/${TARGET}/release/bundle"
+          test -d "$bundle_dir" || { echo "::error::Missing bundle directory $bundle_dir"; exit 1; }
+          mkdir -p release-assets
+          count=0
+          while IFS= read -r -d '' f; do
+            base="$(basename "$f")"
+            safe="${base// /-}"
+            if [ -e "release-assets/$safe" ]; then
+              echo "::error::Duplicate asset name $safe"
+              exit 1
+            fi
+            cp "$f" "release-assets/$safe"
+            count=$((count + 1))
+          # Only bundle/<type>/<file>; the AppImage bundler keeps its own linuxdeploy tools there too.
+          done < <(find "$bundle_dir" -mindepth 2 -maxdepth 2 -type f \( -name '*.dmg' -o -name '*.deb' -o -name '*.AppImage' -o -name '*.rpm' -o -name '*.msi' -o -name '*.exe' \) ! -name 'linuxdeploy*' -print0)
+          if [ "$count" -eq 0 ]; then
+            echo "::error::No installer artifacts found in $bundle_dir"
+            exit 1
+          fi
+          ls -la release-assets
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: convoylens-${{ matrix.artifact_name }}
+          path: release-assets/*
+          if-no-files-found: error
+          retention-days: 14
+
+  inventory:
+    name: Release Inventory (read-only)
+    needs: [plan, build]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: convoylens-*
+          path: downloaded-artifacts
+      - name: Verify artifacts per channel and compute checksums
+        env:
+          MATRIX: ${{ needs.plan.outputs.matrix }}
+          CHANNEL: ${{ needs.plan.outputs.channel }}
+          VERSION: ${{ needs.plan.outputs.version }}
+        run: |
+          python3 - <<'PY'
+          import hashlib, json, os, re, sys
+          from pathlib import Path
+
+          matrix = json.loads(os.environ["MATRIX"])["include"]
+          channel = os.environ["CHANNEL"]
+          version = os.environ["VERSION"]
+          # The complete version, pre-release part included, as its own component: `_0.1.0_`, for RPM
+          # `-0.1.0-<release>.<arch>.rpm`. `10.1.0`, `0.1.0.1` and `0.1.0-rc.1` never match `0.1.0`,
+          # and `0.1.0-rc.10` never matches `0.1.0-rc.1`.
+          version_re = re.compile(rf"_{re.escape(version)}_")
+          rpm_re = re.compile(rf"-{re.escape(version)}-[0-9]+\.[^.]+\.rpm$")
+          root = Path("downloaded-artifacts")
+          out_dir = Path("release-inventory")
+          out_dir.mkdir(exist_ok=True)
+
+          # Accepted architecture tokens in installer file names (matched between non-alphanumerics).
+          ARCH_TOKENS = {"x86_64": ["x86_64", "amd64", "x64"], "aarch64": ["aarch64", "arm64"]}
+
+          def has_token(name, tokens):
+              return any(re.search(rf"(?<![a-z0-9]){re.escape(t)}(?![a-z0-9])", name) for t in tokens)
+
+          errors = []
+
+          def err(message):
+              errors.append(message)
+              print(f"::error::{message}")
+
+          expected_dirs = {f"convoylens-{e['artifact_name']}" for e in matrix}
+          present_dirs = {p.name for p in root.iterdir() if p.is_dir()} if root.is_dir() else set()
+          for name in sorted(present_dirs - expected_dirs):
+              err(f"Unexpected artifact {name}")
+
+          seen_names = {}
+          records = []
+          for entry in matrix:
+              art = f"convoylens-{entry['artifact_name']}"
+              folder = root / art
+              if not folder.is_dir():
+                  err(f"Missing artifact {art}")
+                  continue
+              if any(p.is_dir() for p in folder.rglob("*")):
+                  err(f"Unexpected directory in artifact {art}")
+              files = sorted(p for p in folder.iterdir() if p.is_file())
+              expected_exts = [e.lower() for e in entry["expect"]]
+              own = ARCH_TOKENS[entry["arch"]]
+              foreign = [t for arch, toks in ARCH_TOKENS.items() if arch != entry["arch"] for t in toks]
+              by_ext = {}
+              for f in files:
+                  low = f.name.lower()
+                  ext = f.suffix.lower()
+                  by_ext.setdefault(ext, []).append(f.name)
+                  size = f.stat().st_size
+                  if size == 0:
+                      err(f"{art}: {f.name} is empty")
+                  if ext not in expected_exts:
+                      if ext == ".msi" and channel == "prerelease":
+                          err(f"{art}: {f.name} is an MSI in the prerelease channel (WiX rejects pre-release versions; NSIS only)")
+                      else:
+                          err(f"{art}: unexpected file type {f.name} (expected {', '.join(expected_exts)})")
+                  if not (rpm_re if ext == ".rpm" else version_re).search(f.name):
+                      err(f"{art}: {f.name} does not contain version {version}")
+                  if not has_token(low, own):
+                      err(f"{art}: {f.name} carries none of the architecture tokens {own}")
+                  if has_token(low, foreign):
+                      err(f"{art}: {f.name} carries a foreign architecture token {foreign}")
+                  if low in seen_names:
+                      err(f"Duplicate asset name {f.name} in {art} and {seen_names[low]}")
+                  seen_names[low] = art
+                  records.append({"artifact": art, "name": f.name, "size": size,
+                                  "sha256": hashlib.sha256(f.read_bytes()).hexdigest(),
+                                  "arch": entry["arch"]})
+              for ext in expected_exts:
+                  count = len(by_ext.get(ext, []))
+                  if count == 0:
+                      label = "NSIS installer (.exe)" if ext == ".exe" else ext
+                      err(f"{art}: missing {label}")
+                  elif count > 1:
+                      err(f"{art}: {count} files with extension {ext}: {by_ext[ext]}")
+
+          windows_msi = [r["name"] for r in records if r["name"].lower().endswith(".msi")]
+          if channel == "prerelease" and windows_msi:
+              err(f"MSI present in prerelease channel: {windows_msi}")
+
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
+              summary.write(f"### Release inventory (version `{version}`, channel `{channel}`)\n\n")
+              summary.write("| artifact | file | size | sha256 |\n|---|---|---:|---|\n")
+              for r in sorted(records, key=lambda r: (r["artifact"], r["name"])):
+                  summary.write(f"| {r['artifact']} | {r['name']} | {r['size']} | `{r['sha256']}` |\n")
+              summary.write(f"\nErrors: {len(errors)}\n")
+          for r in sorted(records, key=lambda r: (r["artifact"], r["name"])):
+              print(f"{r['sha256']}  {r['name']}  ({r['size']} bytes, {r['artifact']})")
+
+          if errors:
+              sys.exit(f"Inventory FAILED with {len(errors)} problem(s)")
+          sums = sorted(records, key=lambda r: r["name"])
+          (out_dir / "SHA256SUMS.txt").write_text("".join(f"{r['sha256']}  {r['name']}\n" for r in sums), encoding="utf-8")
+          (out_dir / "inventory.json").write_text(
+              json.dumps({"version": version, "channel": channel, "files": sums}, indent=2) + "\n", encoding="utf-8")
+          print(f"Inventory OK: {len(records)} files in {len(matrix)} artifacts")
+          PY
+      - name: Re-verify checksum file against downloaded artifacts
+        run: |
+          set -euo pipefail
+          mkdir -p flat
+          for f in downloaded-artifacts/convoylens-*/*; do
+            base="$(basename "$f")"
+            if [ -e "flat/$base" ]; then
+              echo "::error::Duplicate asset name $base"
+              exit 1
+            fi
+            cp "$f" "flat/$base"
+          done
+          cp release-inventory/SHA256SUMS.txt flat/SHA256SUMS.txt
+          (cd flat && sha256sum -c SHA256SUMS.txt)
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-inventory
+          path: release-inventory/*
+          if-no-files-found: error
+          retention-days: 14
+
+  publish-draft:
+    name: Publish Draft Release
+    needs: [plan, inventory]
+    # Only a tag push may create a release. workflow_dispatch (dry run) never reaches this job.
+    if: github.event_name == 'push' && github.ref_type == 'tag' && needs.plan.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: convoylens-*
+          path: downloaded-artifacts
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-inventory
+          path: release-inventory
+      - name: Assemble release assets and verify checksums from the inventory job
+        run: |
+          set -euo pipefail
+          mkdir -p release-artifacts
+          for f in downloaded-artifacts/convoylens-*/*; do
+            base="$(basename "$f")"
+            if [ -e "release-artifacts/$base" ]; then
+              echo "::error::Duplicate asset name $base"
+              exit 1
+            fi
+            cp "$f" "release-artifacts/$base"
+          done
+          cp release-inventory/SHA256SUMS.txt release-artifacts/SHA256SUMS.txt
+          cd release-artifacts
+          # The published set must be exactly the inventoried set.
+          diff <(find . -maxdepth 1 -type f ! -name SHA256SUMS.txt -printf '%f\n' | sort) <(awk '{print $2}' SHA256SUMS.txt | sort)
+          sha256sum -c SHA256SUMS.txt
+          ls -la
+      - uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3.0.6
+        with:
+          draft: true
+          prerelease: ${{ needs.plan.outputs.channel == 'prerelease' }}
+          name: "ConvoyLens ${{ github.ref_name }}"
+          files: release-artifacts/*
+          fail_on_unmatched_files: true
+          body: |
+            Local, read-only desktop monitor for AI coding agents and harnesses. Built with Rust + Tauri v2.
+
+            **Verify your download:** compare the SHA-256 checksum of each file against `SHA256SUMS.txt` attached to this release (`sha256sum` on Linux, `shasum -a 256` on macOS, `Get-FileHash` on Windows).
+
+            **Community builds without a paid signing identity:** macOS bundles are only ad-hoc signed (`signingIdentity: "-"`, required for Apple Silicon) and are not notarized, so Gatekeeper may still block or warn on first launch (on macOS 15 and newer: System Settings → Privacy & Security → Open Anyway, or run `xattr -dr com.apple.quarantine "/Applications/ConvoyLens.app"`). Windows installers are unsigned and SmartScreen may warn. If you prefer, build from source (see the README).

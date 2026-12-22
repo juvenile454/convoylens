@@ -1,0 +1,277 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: "0 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A newer push to the same pull request replaces the run in progress. Runs on main, scheduled
+# runs and manual runs always finish.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  # Line tables only: panics and backtraces keep file and line, the target directory stays small
+  # enough for the hosted runners' disk (full debug info for tests, clippy and the desktop check
+  # filled it).
+  CARGO_PROFILE_DEV_DEBUG: line-tables-only
+
+jobs:
+  version-parity:
+    name: Version parity
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check version parity across all sources
+        run: python3 scripts/version_parity.py
+
+  rust:
+    name: Rust Format, Tests, Clippy & Custom-Protocol Check
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Linux Tauri system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev libayatana-appindicator3-dev
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+        with:
+          toolchain: stable
+          components: clippy, rustfmt
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: apps/desktop/package-lock.json
+      - name: Check formatting
+        run: cargo fmt --all -- --check
+      - name: Run workspace tests
+        run: cargo test --workspace --locked --no-fail-fast
+      - name: Tests must not touch the user's data directory
+        run: test ! -e "$HOME/.local/share/convoylens"
+      - name: Verify core without default features
+        run: cargo check -p convoylens-core --no-default-features --locked
+      - name: Run clippy
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - name: Build frontend assets for custom-protocol check
+        working-directory: apps/desktop
+        run: |
+          npm ci
+          npm run build
+      # Dependency pull requests cannot regenerate these files; the release workflow enforces them.
+      - name: Third-party notices match the lockfiles (warning only)
+        run: python3 scripts/third_party.py --check || echo "::warning::Run python3 scripts/third_party.py and commit the result before the next release."
+      - name: Check desktop binary with embedded frontend assets
+        run: cargo check -p convoylens-desktop --features custom-protocol --locked
+
+  msrv:
+    name: MSRV (Rust 1.95.0)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Linux Tauri system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev libayatana-appindicator3-dev
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+        with:
+          toolchain: "1.95.0"
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: apps/desktop/package-lock.json
+      - name: Build frontend assets for custom-protocol check
+        working-directory: apps/desktop
+        run: |
+          npm ci
+          npm run build
+      - name: No dependency on any target needs a newer Rust
+        run: python3 scripts/msrv_deps.py
+      - name: Check workspace on MSRV
+        run: cargo check --workspace --all-targets --locked
+      - name: Verify core without default features on MSRV
+        run: cargo check -p convoylens-core --no-default-features --locked
+      - name: Check desktop binary on MSRV
+        run: cargo check -p convoylens-desktop --features custom-protocol --locked
+
+  # In a public repository these jobs run on every push and pull request. In a private one, where
+  # macOS and Windows minutes are billed at a multiple of the Linux rate, they run only in the
+  # weekly schedule, on a manual run and for a push whose commit message contains [cross].
+  cross-platform:
+    # GitHub appends the matrix value, e.g. "... (macos-latest)". A name with a matrix expression
+    # would be shown unexpanded whenever the job is skipped.
+    name: Cross-Platform Tests & Desktop Check
+    if: >-
+      github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' ||
+      github.event.repository.visibility == 'public' ||
+      (github.event_name == 'push' && contains(github.event.head_commit.message, '[cross]'))
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: apps/desktop/package-lock.json
+      - name: Build frontend assets
+        working-directory: apps/desktop
+        shell: bash
+        run: |
+          npm ci
+          npm run build
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+        with:
+          toolchain: stable
+          components: clippy
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+      - name: Run workspace tests
+        run: cargo test --workspace --locked --no-fail-fast
+      - name: Run clippy
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - name: Check desktop binary with embedded frontend assets
+        run: cargo check -p convoylens-desktop --features custom-protocol --locked
+
+  linux-smoke:
+    name: Linux Smoke (CLI on an empty home)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+        with:
+          toolchain: stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+      - name: Build the CLI
+        run: cargo build -p convoylens --locked
+      - name: Scan an empty home and verify the snapshot
+        run: |
+          set -euo pipefail
+          # Empty, isolated scan home: no agent store exists, so nothing may be detected.
+          home="$(mktemp -d)"
+          out="$RUNNER_TEMP/empty-home.json"
+          ./target/debug/convoylens --home "$home" --json > "$out"
+          python3 - "$out" <<'PY'
+          import json, sys
+
+          EXPECTED_ADAPTERS = 13
+          with open(sys.argv[1], encoding="utf-8") as fh:
+              snap = json.load(fh)
+
+          adapters = snap.get("adapters")
+          problems = []
+          if not isinstance(adapters, list) or len(adapters) != EXPECTED_ADAPTERS:
+              problems.append(f"expected {EXPECTED_ADAPTERS} adapters, found {None if adapters is None else len(adapters)}")
+              adapters = adapters if isinstance(adapters, list) else []
+          for a in adapters:
+              if a.get("detected") is not False:
+                  problems.append(f"adapter {a.get('id')} detected on an empty home: {a.get('detected')!r}")
+              if a.get("session_count") != 0:
+                  problems.append(f"adapter {a.get('id')} session_count={a.get('session_count')!r}, expected 0")
+          sessions = snap.get("sessions")
+          if sessions != []:
+              problems.append(f"expected 0 sessions, found {sessions!r}")
+          warnings = snap.get("warnings")
+          if warnings != []:
+              problems.append(f"expected 0 warnings, found {len(warnings) if isinstance(warnings, list) else warnings!r}")
+
+          print(f"adapters={len(adapters)} sessions={len(sessions or [])} warnings={len(warnings or [])}")
+          if problems:
+              for p in problems:
+                  print(f"::error::{p}")
+              sys.exit(1)
+          print("Smoke OK: 13 adapters not detected, 0 sessions, 0 warnings")
+          PY
+
+  crates:
+    name: Crates (docs & publish dry run)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+        with:
+          toolchain: stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+      - name: Build the API documentation
+        env:
+          RUSTDOCFLAGS: -D warnings
+        run: cargo doc --no-deps --locked -p convoylens-core -p convoylens-adapters
+      - name: Package and build the crates (nothing is uploaded)
+        run: cargo publish --workspace --exclude convoylens-desktop --dry-run --locked
+
+  frontend:
+    name: Frontend Typecheck, Vitest & Build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: apps/desktop
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: apps/desktop/package-lock.json
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+
+  security-audit:
+    name: Dependency Audit (cargo audit, npm audit)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c # v2.91.3
+        with:
+          tool: cargo-audit
+      - name: Audit Rust dependencies
+        run: cargo audit
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: apps/desktop/package-lock.json
+      - name: Audit npm dependencies (production)
+        working-directory: apps/desktop
+        run: npm audit --omit=dev --audit-level=high
+      - name: Audit npm dependencies (including dev)
+        working-directory: apps/desktop
+        run: npm audit --audit-level=high

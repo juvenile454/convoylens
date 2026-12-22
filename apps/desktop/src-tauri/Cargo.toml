@@ -1,0 +1,38 @@
+[package]
+name = "convoylens-desktop"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+homepage.workspace = true
+# The app is distributed as installers; its frontend lives outside this crate.
+publish = false
+description = "Local read-only desktop monitor for AI coding agent sessions, subagents, tokens, and costs"
+
+[lib]
+name = "convoylens_desktop_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build.workspace = true
+
+[dependencies]
+convoylens-core.workspace = true
+convoylens-adapters.workspace = true
+tauri.workspace = true
+tauri-plugin-dialog.workspace = true
+tauri-plugin-opener.workspace = true
+notify.workspace = true
+serde.workspace = true
+dirs.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[features]
+# Enabled automatically by `tauri build` to embed `apps/desktop/dist` inside the binary.
+custom-protocol = ["tauri/custom-protocol"]
+
+[lints]
+workspace = true

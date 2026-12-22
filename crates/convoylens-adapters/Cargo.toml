@@ -1,0 +1,44 @@
+[package]
+name = "convoylens-adapters"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+homepage.workspace = true
+description = "Internal adapters of ConvoyLens: read-only collectors for the local session stores of AI coding agents"
+readme = "README.md"
+keywords = ["ai", "agents", "claude", "codex", "monitoring"]
+categories = ["development-tools"]
+# The tests need the repository (shared fixtures, golden files); run them from a checkout.
+exclude = ["tests/"]
+
+[dependencies]
+convoylens-core.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+chrono.workspace = true
+rayon.workspace = true
+rusqlite.workspace = true
+memchr.workspace = true
+ruzstd.workspace = true
+dirs.workspace = true
+
+[target.'cfg(not(target_os = "linux"))'.dependencies]
+sysinfo.workspace = true
+
+[target.'cfg(unix)'.dependencies]
+# `O_NOFOLLOW` / `O_NONBLOCK` / `O_CLOEXEC` for handle-based file admission.
+libc = "0.2"
+
+[features]
+# Test-only: record every SQLite table/column read (non-access proof). Enabled for
+# this crate's own tests through the self dev-dependency below; never for release builds.
+sql-access-log = ["rusqlite/hooks"]
+
+[dev-dependencies]
+tempfile.workspace = true
+convoylens-adapters = { path = ".", features = ["sql-access-log"] }
+
+[lints]
+workspace = true

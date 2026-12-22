@@ -1,0 +1,84 @@
+name: Adapter request
+description: Request support for a new AI agent or harness, or for a new format of a supported one
+title: "[Adapter] "
+labels: [adapter]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        > **Privacy:** Never post real agent logs, prompt or message contents, unredacted file paths, tokens, or API keys. Share only sanitized output or a synthetic repro.
+
+        [docs/ADDING_AN_ADAPTER.md](https://github.com/juvenile454/convoylens/blob/main/docs/ADDING_AN_ADAPTER.md) explains what an adapter needs.
+  - type: input
+    id: agent
+    attributes:
+      label: Agent or harness
+      description: Name and version.
+    validations:
+      required: true
+  - type: input
+    id: project
+    attributes:
+      label: Project, homepage or source repository
+  - type: dropdown
+    id: platforms
+    attributes:
+      label: Platforms
+      multiple: true
+      options:
+        - Linux
+        - macOS
+        - Windows
+  - type: dropdown
+    id: kind
+    attributes:
+      label: Kind of request
+      options:
+        - A new agent
+        - A new version of a supported agent whose store shows as "Unknown format" in Sources
+    validations:
+      required: true
+  - type: textarea
+    id: layout
+    attributes:
+      label: Local data layout
+      description: >-
+        Where does it store sessions on disk on each platform (directory and file format, e.g. JSONL
+        or SQLite)? Which environment variables move that location? Describe the structure and
+        field names only. Do not paste real contents.
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Evidence
+      description: >-
+        Links to the agent's own source code or documentation that describe the layout, ideally
+        pinned to a commit or release. Say what you only observed locally.
+  - type: textarea
+    id: metadata
+    attributes:
+      label: Available metadata
+      description: >-
+        Which metadata and numeric counters exist (model, timestamps, input/output/cache/reasoning
+        tokens and whether input includes the cache, parent/child session links)? Which files or
+        fields hold prompts, messages or credentials and must never be read?
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Diagnostics (optional)
+      description: For a supported agent, the reviewed and redacted output of `convoylens --doctor`.
+      render: text
+  - type: textarea
+    id: sample
+    attributes:
+      label: Synthetic sample (optional)
+      description: A hand-written, clearly synthetic example record with the same shape as the real data.
+      render: text
+  - type: checkboxes
+    id: privacy
+    attributes:
+      label: Privacy check
+      options:
+        - label: I reviewed everything above. It contains no real agent logs, prompt or message contents, tokens or API keys.
+          required: true

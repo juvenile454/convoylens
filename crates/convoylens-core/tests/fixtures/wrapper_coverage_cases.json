@@ -1,0 +1,97 @@
+{
+  "_comment": "SYNTHETIC rows only. Wrapper coverage rule, shared by the Rust test crates/convoylens-core/tests/wrapper_partial_coverage.rs (usage::covered_wrapper_ids / breakdown) and the Vitest mirror apps/desktop/src/test/WrapperCoverageMirror.test.ts (lib/accounting.ts coveredWrapperIds / countedRows). A wrapper is covered only if every `wraps` link resolves to another measured, non-wrapper row of the same set. `input`/`output` null = not measured. `total` = sum of own totals of the counted rows.",
+  "cases": [
+    {
+      "name": "both native rollouts present",
+      "rows": [
+        { "id": "t3-code:default:wrap", "input": 300, "output": 50, "wraps": ["codex:default:second", "codex:default:native"] },
+        { "id": "codex:default:native", "input": 100, "output": 20, "wraps": [] },
+        { "id": "codex:default:second", "input": 200, "output": 30, "wraps": [] }
+      ],
+      "covered": ["t3-code:default:wrap"],
+      "total": 350
+    },
+    {
+      "name": "only the first native rollout present (documented limit, no loss)",
+      "rows": [
+        { "id": "t3-code:default:wrap", "input": 300, "output": 50, "wraps": ["codex:default:second", "codex:default:native"] },
+        { "id": "codex:default:native", "input": 100, "output": 20, "wraps": [] }
+      ],
+      "covered": [],
+      "total": 470
+    },
+    {
+      "name": "no native rollout present",
+      "rows": [
+        { "id": "t3-code:default:wrap", "input": 300, "output": 50, "wraps": ["codex:default:second", "codex:default:native"] }
+      ],
+      "covered": [],
+      "total": 350
+    },
+    {
+      "name": "single wraps link resolved: covered as before",
+      "rows": [
+        { "id": "t3-code:default:wrap", "input": 100, "output": 20, "wraps": ["codex:default:native"] },
+        { "id": "codex:default:native", "input": 100, "output": 20, "wraps": [] }
+      ],
+      "covered": ["t3-code:default:wrap"],
+      "total": 120
+    },
+    {
+      "name": "duplicate links to one resolved target: covered",
+      "rows": [
+        { "id": "t3-code:default:wrap", "input": 100, "output": 20, "wraps": ["codex:default:native", "codex:default:native"] },
+        { "id": "codex:default:native", "input": 100, "output": 20, "wraps": [] }
+      ],
+      "covered": ["t3-code:default:wrap"],
+      "total": 120
+    },
+    {
+      "name": "one of two targets present but unmeasured: wrapper counts",
+      "rows": [
+        { "id": "t3-code:default:wrap", "input": 300, "output": 50, "wraps": ["codex:default:second", "codex:default:native"] },
+        { "id": "codex:default:native", "input": 100, "output": 20, "wraps": [] },
+        { "id": "codex:default:second", "input": null, "output": null, "wraps": [] }
+      ],
+      "covered": [],
+      "total": 470
+    },
+    {
+      "name": "resolved target plus a self link: wrapper counts",
+      "rows": [
+        { "id": "t3-code:default:wrap", "input": 100, "output": 20, "wraps": ["codex:default:native", "t3-code:default:wrap"] },
+        { "id": "codex:default:native", "input": 100, "output": 20, "wraps": [] }
+      ],
+      "covered": [],
+      "total": 240
+    },
+    {
+      "name": "resolved target plus an empty link id: wrapper counts",
+      "rows": [
+        { "id": "t3-code:default:wrap", "input": 100, "output": 20, "wraps": ["codex:default:native", ""] },
+        { "id": "codex:default:native", "input": 100, "output": 20, "wraps": [] }
+      ],
+      "covered": [],
+      "total": 240
+    },
+    {
+      "name": "resolved target plus a target that is itself a wrapper: wrapper counts",
+      "rows": [
+        { "id": "t3-code:default:outer", "input": 100, "output": 20, "wraps": ["codex:default:native", "t3-code:default:inner"] },
+        { "id": "t3-code:default:inner", "input": 100, "output": 20, "wraps": ["codex:default:native"] },
+        { "id": "codex:default:native", "input": 100, "output": 20, "wraps": [] }
+      ],
+      "covered": ["t3-code:default:inner"],
+      "total": 240
+    },
+    {
+      "name": "wraps cycle never drops every member",
+      "rows": [
+        { "id": "t3-code:default:a", "input": 100, "output": 20, "wraps": ["t3-code:default:b"] },
+        { "id": "t3-code:default:b", "input": 100, "output": 20, "wraps": ["t3-code:default:a"] }
+      ],
+      "covered": [],
+      "total": 240
+    }
+  ]
+}

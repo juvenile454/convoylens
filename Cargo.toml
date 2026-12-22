@@ -1,0 +1,51 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/convoylens-core",
+    "crates/convoylens-adapters",
+    "crates/convoylens",
+    "apps/desktop/src-tauri",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+repository = "https://github.com/juvenile454/convoylens"
+homepage = "https://github.com/juvenile454/convoylens"
+rust-version = "1.95"
+
+[workspace.dependencies]
+# Exact versions: the internal crates have no stable API, so crates.io must never mix releases.
+# scripts/version_parity.py keeps them equal to the workspace version.
+convoylens-core = { path = "crates/convoylens-core", version = "=0.1.0" }
+convoylens-adapters = { path = "crates/convoylens-adapters", version = "=0.1.0" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+chrono = { version = "0.4", features = ["serde"] }
+rust_decimal = { version = "1", features = ["serde-str"] }
+regex = "1"
+thiserror = "2"
+csv = "1"
+tempfile = "3"
+dirs = "7"
+ureq = { version = "3", features = ["json"] }
+rayon = "1"
+# `hooks`: the central view/trigger read guard (authorizer) on every admitted SQLite connection.
+rusqlite = { version = "0.44", features = ["bundled", "hooks"] }
+memchr = "2"
+ruzstd = "0.9"
+sysinfo = { version = "0.40", default-features = false, features = ["system"] }
+notify = "9"
+tauri = { version = "2", features = [] }
+tauri-build = { version = "2", features = [] }
+tauri-plugin-dialog = "2"
+tauri-plugin-opener = "2"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = true

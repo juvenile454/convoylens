@@ -1,0 +1,33 @@
+[package]
+name = "convoylens-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+homepage.workspace = true
+description = "Internal core of ConvoyLens: session model, session trees, filters, token and cost analytics"
+readme = "README.md"
+keywords = ["ai", "agents", "tokens", "monitoring"]
+categories = ["development-tools"]
+# The tests need the repository (shared fixtures, golden files); run them from a checkout.
+exclude = ["tests/"]
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+chrono.workspace = true
+rust_decimal.workspace = true
+regex.workspace = true
+thiserror.workspace = true
+csv.workspace = true
+tempfile.workspace = true
+dirs.workspace = true
+ureq = { workspace = true, optional = true }
+
+[features]
+default = ["network"]
+network = ["dep:ureq"]
+
+[lints]
+workspace = true

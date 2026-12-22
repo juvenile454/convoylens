@@ -1,0 +1,36 @@
+name: Feature request
+description: Suggest an improvement to a view, the accounting, the diagnostics or the CLI
+title: "[Feature] "
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        > **Privacy:** Never post real agent logs, prompt or message contents, unredacted file paths, tokens, or API keys.
+
+        Support for another agent or store format belongs in an **Adapter request**.
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or use case
+      description: What are you trying to see or do, and what stops you today?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed change
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives you considered
+  - type: checkboxes
+    id: boundaries
+    attributes:
+      label: Project boundaries
+      description: >-
+        ConvoyLens is local and read-only toward monitored agents. It keeps metadata and numeric
+        counters only, and its single network request is the user-triggered price refresh.
+      options:
+        - label: The request works within these boundaries (no prompt or message content, no writes to agent directories, no new network calls).
+          required: true

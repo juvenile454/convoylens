@@ -1,0 +1,20 @@
+# Rust
+/target/
+**/target/
+**/*.rs.bk
+
+# Node / Vite
+node_modules/
+apps/desktop/dist/
+apps/desktop/.vite/
+*.tsbuildinfo
+
+# Tauri
+apps/desktop/src-tauri/gen/schemas/
+
+# Logs
+*.log
+
+# OS files
+.DS_Store
+Thumbs.db
