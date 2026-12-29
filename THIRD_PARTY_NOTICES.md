@@ -41,11 +41,11 @@ The expression `MIT OR Apache-2.0 OR LGPL-2.1-or-later` (the two `r-efi` crates,
 
 | Package | Version | License | Copyright |
 |---|---|---|---|
-| `@tanstack/react-virtual` | 3.15.0 | MIT | Copyright (c) 2021-present Tanner Linsley |
-| `@tanstack/virtual-core` | 3.21.0 | MIT | Copyright (c) 2021-present Tanner Linsley |
+| `@tanstack/react-virtual` | 3.15.4 | MIT | Copyright (c) 2021-present Tanner Linsley |
+| `@tanstack/virtual-core` | 3.22.2 | MIT | Copyright (c) 2021-present Tanner Linsley |
 | `@tauri-apps/api` | 2.13.0 | Apache-2.0 OR MIT | Copyright (c) 2017 - Present Tauri Apps Contributors |
 | `@tauri-apps/plugin-opener` | 2.7.3 | MIT OR Apache-2.0 | Copyright 2019-2022 The Tauri Programme in the Commons Conservancy |
-| `lucide-react` | 1.91.0 | ISC | Copyright (c) 2026 Lucide Icons and Contributors; Copyright (c) 2013-present Cole Bemis (Feather portions, MIT) |
+| `lucide-react` | 1.95.0 | ISC | Copyright (c) 2026 Lucide Icons and Contributors; Copyright (c) 2013-present Cole Bemis (Feather portions, MIT) |
 | `react` | 19.3.1 | MIT | Copyright (c) Meta Platforms, Inc. and affiliates |
 | `react-dom` | 19.3.1 | MIT | Copyright (c) Meta Platforms, Inc. and affiliates |
 | `scheduler` | 0.28.0 | MIT | Copyright (c) Meta Platforms, Inc. and affiliates |
@@ -268,7 +268,7 @@ Alphabetical list of the 498 third-party crates from `Cargo.lock`. A crate that 
 | `kqueue-sys` | 1.1.2 | MIT |
 | `libappindicator` | 0.10.0 | Apache-2.0 OR MIT |
 | `libappindicator-sys` | 0.10.0 | Apache-2.0 OR MIT |
-| `libc` | 0.2.191 | MIT OR Apache-2.0 |
+| `libc` | 0.2.192 | MIT OR Apache-2.0 |
 | `libdbus-sys` | 0.2.7 | Apache-2.0/MIT |
 | `libloading` | 0.9.1 | ISC |
 | `libredox` | 0.1.25 | MIT |
@@ -291,7 +291,7 @@ Alphabetical list of the 498 third-party crates from `Cargo.lock`. A crate that 
 | `ndk-context` | 0.1.1 | MIT OR Apache-2.0 |
 | `ndk-sys` | 0.6.0+11769913 | MIT OR Apache-2.0 |
 | `new_debug_unreachable` | 1.0.6 | MIT |
-| `notify` | 9.0.0 | CC0-1.0 |
+| `notify` | 9.0.1 | CC0-1.0 |
 | `notify-types` | 2.3.1 | MIT OR Apache-2.0 |
 | `ntapi` | 0.4.3 | Apache-2.0 OR MIT |
 | `num-conv` | 0.2.2 | MIT OR Apache-2.0 |
