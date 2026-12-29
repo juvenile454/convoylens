@@ -8109,8 +8109,8 @@ PackageDownloadLocation: git+ssh://github.com/tauri-apps/wry.git
 Creator: Person: Daniel Thompson-Yvetot
 
 ================================================================================
-zbus 5.19.0 (MIT)
-zbus_macros 5.19.0 (MIT)
+zbus 5.19.1 (MIT)
+zbus_macros 5.19.2 (MIT)
 zbus_names 4.3.5 (MIT)
 zvariant 5.15.1 (MIT)
 zvariant_derive 5.15.1 (MIT)
