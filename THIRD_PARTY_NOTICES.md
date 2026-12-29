@@ -551,8 +551,8 @@ Alphabetical list of the 498 third-party crates from `Cargo.lock`. A crate that 
 | `xxhash-rust` | 0.8.21 | BSL-1.0 |
 | `yoke` | 0.8.4 | Unicode-3.0 |
 | `yoke-derive` | 0.8.4 | Unicode-3.0 |
-| `zbus` | 5.19.0 | MIT |
-| `zbus_macros` | 5.19.0 | MIT |
+| `zbus` | 5.19.1 | MIT |
+| `zbus_macros` | 5.19.2 | MIT |
 | `zbus_names` | 4.3.5 | MIT |
 | `zcheapstr` | 1.4.0 | MIT |
 | `zerocopy` | 0.8.66 | BSD-2-Clause OR Apache-2.0 OR MIT |
